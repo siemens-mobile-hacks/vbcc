@@ -1,0 +1,72 @@
+name: Update Homebrew tap
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Git tag to publish to the Homebrew tap
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  update-homebrew-tap:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Check out Homebrew tap
+        uses: actions/checkout@v4
+        with:
+          repository: siemens-mobile-hacks/homebrew-tap
+          path: tap
+          token: ${{ secrets.TAP_GITHUB_TOKEN }}
+
+      - name: Generate and publish formula
+        env:
+          RELEASE_TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          RELEASE_TAG_HASH="$(git rev-parse HEAD)"
+          export RELEASE_TAG_HASH
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          formula = Path("vbcc.rb")
+          text = formula.read_text()
+          text = text.replace("RELEASE_TAG_NAME", os.environ["RELEASE_TAG_NAME"])
+          text = text.replace("RELEASE_TAG_HASH", os.environ["RELEASE_TAG_HASH"])
+          formula.write_text(text)
+          PY
+
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap pull --rebase origin main
+          cp vbcc.rb tap/Formula/vbcc.rb
+          git -C tap add Formula/vbcc.rb
+
+          if git -C tap diff --cached --quiet; then
+            echo "Formula is already up to date."
+            exit 0
+          fi
+
+          git -C tap commit -m "vbcc: ${RELEASE_TAG_NAME}"
+          for attempt in 1 2 3; do
+            git -C tap pull --rebase origin main
+            if git -C tap push origin HEAD:main; then
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+
+          echo "Failed to push the formula after 3 attempts." >&2
+          exit 1
