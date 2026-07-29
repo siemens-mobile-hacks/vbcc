@@ -13,11 +13,14 @@ class Vbcc < Formula
     # These legacy/experimental source modules are incompatible with the
     # current vbcc core and cannot be built from this upstream snapshot.
     unsupported_targets = %w[bi386 dv falco16 fire16 mark messiahtron pm src]
+    target_files = %w[machine.c machine.h machine.dt]
     targets = Dir.children("machines").select do |target|
-      %w[machine.c machine.h machine.dt].all? do |file|
+      target_files.all? do |file|
         File.file?("machines/#{target}/#{file}")
       end
-    end.reject { |target| unsupported_targets.include?(target) }.sort
+    end
+    targets.reject! { |target| unsupported_targets.include?(target) }
+    targets.sort!
 
     targets.each do |target|
       system "make", "TARGET=#{target}", "EMUL=yes '' |"
